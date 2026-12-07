@@ -14,6 +14,8 @@ The full journal is long. If you only have a few minutes, these entries show how
 - **Oct 17**: sharing fields as a short code: a field becomes a text code a friend can paste in. The sim never runs a code, only reads it as data, and checks every size and count first
 - **Oct 22**: a match clock: 15 seconds of auto, 105 of driver, then MATCH OVER, so practice feels like a real match
 - **Nov 7 to 9**: building this year's field: I built the Override field from the official drawing, and found the sim's center zone was a square twice the size of the real diamond
+- **Nov 25**: a Controller button that did nothing: the button saved a setting but the sim never read a stick, and the README said it worked. After building real controller driving, reading our robot's code showed the cubic curve I thought it used is switched off, so the sim defaults to linear and cubic is a switch. It also caps each side at 100% like the robot, which made the sim's turns softer than the real ones
+- **Dec 6**: the robot learned to ease up to speed: our robot code got a limit on how fast it can speed up, and the sim still jumped to full speed the moment I pressed a key. The sim now ramps with the robot's own numbers, and there is a switch to feel the difference
 
 ## Origins (Dec 2025 – Mar 2026) - The first version, during the Push Back season
 
@@ -583,6 +585,58 @@ I tested it by moving the robots by hand: the user touching as red turned it red
 - The Midfield diamond is not drawn on the field, so a player can't see the zone
 - Pieces fed from a loader are still the older size (7 inches across), so they look huge next to the 3.2 inch pins on this map. Cups are not in yet
 - The Blocker is still not started by the match clock
+
+## [November 23rd–25th, 2026] - An arrow-key nudge, a Controller button that did nothing, and matching our robot's code
+
+===The Problem=== Edit mode still had a gap from my list: dragging with the mouse gets a shape close, but never exactly where I want it. Then on the 25th I brought a V5 controller back and wanted to drive the sim with it, using the same cord I use to download code. When I looked, the Controller button in Drive mode only saved a setting. The sim never read a stick, so a plugged-in controller did nothing, and the README still said "you can also use a controller". I also believed our robot drives with a cubic curve. When I had the assistant read our robot's code (team 72527A), the cubic ramp is written, but it is switched off, so the robot drives straight linear.
+
+===What I Built===
+- **Arrow-key nudge in Edit mode.** The arrows move the selected shape (or the whole box-selected group) 1 inch, and Shift plus an arrow moves 6 inches, one grid square. The group stops at the field edge as one piece, so a row of pins pushed against a wall keeps its spacing. Each press is one undo step
+- **Real controller driving.** I ran a small script that lists the gamepads the computer can see, and the V5 controller showed up as a normal gamepad. I read the numbers off it (left stick is axes 0 and 1, right stick is axes 2 and 3, up is negative, and each button has a number), then wrote the driving from those. The sticks are analog, so a gentle push drives slowly, and A, X, R1 and L2 run the intake, outtake and loader. Unplugging mid-drive stops the robot and shows "Controller unplugged"
+- **A Controller column in Settings.** Keyboard and Controller are two columns now. To change a button I click its box with the mouse, then press the new button on the controller. A button that already does something is refused with a message, and the choices are saved
+- **Defaults that match our robot.** The sim starts in Arcade, the buttons follow our driver code (A grabs, X releases, R1 scores, L2 goes to the loader), and the stick dead zone is the 5 out of 127 from the robot code. Settings has a Drive curve switch, Linear or Cubic
+
+===Choices I Made===
+- **Nudge steps of 1 and 6 inches.** 6 is the same distance as one grid square and the duplicate offset, so a Shift nudge lands on the same spacing the rest of the editor uses
+- **No key repeat for the arrows.** Holding an arrow does not keep moving. Turning on key repeat for the whole sim would also re-fire the intake toggle in Drive mode, the same trap as the hold-to-delete box
+- **The keyboard and the controller share one set of driving code.** I moved the speed mixing and the hold-mode intake code so both feed into it, then compared 90 key combinations before and after. The keyboard output did not change in any of them
+- **Sticks can't be re-assigned.** A stick is an axis, not a button, so "press the new button" cannot work for it. The driving rows show what each stick does in a flat grey box so they read as fixed
+- **Cubic is a switch, not the default.** The cubic ramp is switched off on the robot, so the robot drives linear today. A sim that practices a curve the robot does not use would build the wrong habits. The switch lets me feel cubic before turning it on for real
+- **Each side caps at 100%, nothing scales the other side down.** This is what the robot code does. My sim scaled both sides down together, so full forward plus a half turn gave about 100% and 33%, but the robot gives 100% and 50%. The turns in the sim were softer than the real thing and I would never have noticed without reading the code
+- **Only the defaults changed.** A settings file that is already saved keeps its own choices, and "Reset keys and buttons to defaults" brings back the new ones
+- **A and X are stand-ins.** Our robot has a claw and a lift, not an intake and outtake, so A (grab) and X (release) are the closest match I could make. L2 lines up for real, since it is the loader button on both
+- **I left top speed alone.** The robot code says 450 RPM on 3.25 inch wheels, but I would have had to guess the gear teeth to match it, and a guessed number is worse than an honest gap
+- **All the button numbers live in one table (GAMEPAD).** Another gamepad can number its buttons differently, and then that is the only place to change
+
+===What is Not Done===
+- Top speed. The sim starts at 200 RPM at a 1 to 1 gear ratio, our robot is 450 RPM, and it needs the real gear teeth
+- The shifter (the Y button on the robot) is not in the sim. It would tie into the pushing power measurements I am collecting
+- The robot code's track width (12.88 inches) is marked "replace this measurement", so I did not copy it over
+- L1 and R2 have no match in the sim. The in-game Controls page still lists keyboard keys only
+- The controller driving is checked with a fake gamepad in code and with the numbers I read off the real controller. How it feels over a whole practice match is still to find out
+- Zooming in Edit mode, and a waiting time at the end of a match for pieces to settle. The Blocker is still not started by the match clock
+
+## [December 4th–6th, 2026] - The robot learned to ease up to speed, so the sim had to too
+
+===The Problem=== On the 4th our team's robot code got a slew limit. Before that, pushing the stick forward told the motors "full power" in one step. Now the code only lets forward power climb a little each loop: 0.25 seconds from stopped to full speed, and 0.3 seconds for turning. The sim still did the old thing. Tapping W jumped straight to top speed, so it felt twitchier than the real robot, and a driver practicing in the sim would learn the wrong habits.
+
+===What I Built===
+- **A speed ramp for Arcade and Custom driving.** Forward and turn are limited separately, before they are mixed into left and right, in the same order the robot does it. I copied the two times (0.25 and 0.3 seconds) from the robot code instead of picking my own
+- **An Acceleration button in Settings.** RAMPED is the new default and INSTANT is the old behavior, so I can feel the difference side by side. It is saved with the other settings
+
+===Choices I Made===
+- **Slowing down is instant.** The robot's code only limits speeding up. Letting go of the key, or flipping from forward to reverse, goes straight to the new value. I copied that, because a sim that slowed gently would stop the robot in a different place than the real one does
+- **On by default, with a switch.** The robot drives with the ramp today, so the sim should too. The switch stays so I can still compare against the old jump-to-full-speed feel
+- **It works on the keyboard too, not only the controller.** Keys are all-or-nothing, so they feel the ramp the most. Without it, W was a light switch
+- **Tank mode is not ramped.** The robot's tank code has no slew, so the sim matches that. The Blocker is not ramped either, because it is not a driver
+
+===Checking It===
+- I held W in a headless run and counted frames. It reached full speed in 16 frames, about 0.26 seconds, which matches the 0.25 seconds from the robot code (it does not divide into whole frames, so it rounds up). Letting go stopped it in the same frame. With INSTANT on, full speed came on the first frame
+
+===What is Not Done===
+- I have not driven a whole practice match with the ramp on, so how it feels is still to find out
+- The two times live as constants at the top of the driving code. If our team changes them in the robot, they need to be changed here too, and nothing warns me
+- Top speed, the shifter (the Y button on the robot), and zooming in Edit mode are still on the list
 
 [Game dev having fun] - This end part would be where I show the "fun" and "interesting" bugs I came across while working on this project (that I ABSOLUTELY love!!!), so have some fun while going through it from now on
 
