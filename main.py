@@ -281,6 +281,7 @@ class SimulatorState:
             "outtake_control_mode": "toggle", #Hold or toggle
             "alliance": "red",        # which side the user's robot plays for (red / blue)
             "drive_curve": "linear",  # linear or cubic, how stick movement turns into power (controller only)
+            "slew": True,             # ramp up to full speed like the robot does (arcade and custom drive)
             "keybinds": dict(DEFAULT_KEYBINDS)
         }
         self.drive_config = {
@@ -1639,6 +1640,25 @@ def drive_curve(v):
         return (5.0 * v ** 3 + v) / 6.0
     return v
 
+# The robot does not jump to the speed you ask for. Its code lets forward take
+# 0.25 s to go from stopped to full, and turning 0.3 s. Slowing down, and
+# flipping direction, is instant. These numbers are copied from drivetrain.hpp.
+SLEW_FORWARD_S = 0.25
+SLEW_TURN_S = 0.3
+slew_state = {"forward": 0.0, "turn": 0.0}
+
+def slew_reset():
+    slew_state["forward"] = slew_state["turn"] = 0.0
+
+def slew_step(current, target, seconds, dt):
+    # Same rule as the robot's slewStep: only speeding up (moving away from 0
+    # in the same direction) is limited. Anything else lands on the target.
+    speeding_up = abs(target) > abs(current) and target * current >= 0
+    if not speeding_up:
+        return target
+    step = dt / seconds
+    return current + max(-step, min(step, target - current))
+
 def gamepad_axis(name):
     # Stick position from -1 to 1, 0 when there is no gamepad. The dead zone is
     # scaled out so the robot eases in from 0 instead of jumping to 8% speed.
@@ -1694,6 +1714,11 @@ def get_inputs(dt):
     else:
         forward = max(-1.0, min(1.0, forward))
         turn = max(-1.0, min(1.0, turn))
+        if sim.settings.get("slew", True):
+            forward = slew_state["forward"] = slew_step(slew_state["forward"], forward, SLEW_FORWARD_S, dt)
+            turn = slew_state["turn"] = slew_step(slew_state["turn"], turn, SLEW_TURN_S, dt)
+        else:
+            slew_state["forward"], slew_state["turn"] = forward, turn
         # Same as the robot: forward and turn are just added, and a side that
         # asks for more than full power is capped at full power. Nothing scales
         # the other side down to match, so full forward with half turn keeps
@@ -2474,6 +2499,10 @@ def toggle_alliance():
     sim.settings["alliance"] = "blue" if sim.settings.get("alliance", "red") == "red" else "red"
     save_settings()
 
+def toggle_slew():
+    sim.settings["slew"] = not sim.settings.get("slew", True)
+    save_settings()
+
 def toggle_drive_curve():
     sim.settings["drive_curve"] = "cubic" if sim.settings.get("drive_curve") != "cubic" else "linear"
     save_settings()
@@ -2540,6 +2569,17 @@ def build_settings_page():
     settings_alliance_btn = UIButton(SETTINGS_KEY_X, y, SETTINGS_PAD_X + SETTINGS_COL_W - SETTINGS_KEY_X, 36, "", action_callback=toggle_alliance)
     settings_list.add_child(settings_alliance_btn)
     y += SETTINGS_ROW_H
+    # How fast the robot gets up to speed. Keys feel this most, since they are all or nothing.
+    settings_list.add_child(UILabel(14, y + 6, 380, 16, "DRIVE FEEL", (140, 200, 255)))
+    y += 30
+    settings_list.add_child(UILabel(14, y + 11, 200, 16, "Acceleration", WHITE))
+    global settings_slew_btn, settings_slew_hint
+    settings_slew_btn = UIButton(SETTINGS_KEY_X, y, SETTINGS_PAD_X + SETTINGS_COL_W - SETTINGS_KEY_X, 36, "", action_callback=toggle_slew)
+    settings_list.add_child(settings_slew_btn)
+    y += SETTINGS_ROW_H - 6
+    settings_slew_hint = UILabel(14, y, 560, 16, "", LIGHT_GRAY)
+    settings_list.add_child(settings_slew_hint)
+    y += 30
     # How a stick push turns into power. Only the controller has this, keys are all or nothing.
     settings_list.add_child(UILabel(14, y + 6, 380, 16, "CONTROLLER STICKS", (140, 200, 255)))
     y += 30
@@ -2591,6 +2631,10 @@ def draw_settings_page():
     red_side = sim.settings.get("alliance", "red") == "red"
     settings_alliance_btn.text = "RED" if red_side else "BLUE"
     settings_alliance_btn.default_color = (210, 90, 90) if red_side else (100, 100, 230)
+    ramped = sim.settings.get("slew", True)
+    settings_slew_btn.text = "RAMPED" if ramped else "INSTANT"
+    settings_slew_hint.text = ("Eases up to full speed like the robot (0.25 s). Stopping is instant" if ramped
+                               else "Full speed the moment you press. Not like the robot")
     cubic = sim.settings.get("drive_curve") == "cubic"
     settings_curve_btn.text = "CUBIC" if cubic else "LINEAR"
     settings_curve_hint.text = ("Gentler near center, the robot's cubic ramp" if cubic
@@ -4445,6 +4489,7 @@ while running:
             if match_phase == "over":
                 # Time's up: no more driving or scoring, the robot just coasts to a stop
                 l_speed, r_speed = 0.0, 0.0
+                slew_reset()
                 bot.intake_state = bot.outtake_state = "off"
             else:
                 l_speed, r_speed = get_inputs(dt)
