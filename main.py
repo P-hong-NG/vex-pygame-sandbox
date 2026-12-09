@@ -554,7 +554,7 @@ def remember_match_field():
     snap = []
     for sh in snapshot_shapes():
         # Held pieces, goal stacks and timers are leftovers of play, not layout
-        for k in ("stored", "travel_timer", "stack", "left", "tstate", "touched"):
+        for k in ("stored", "travel_timer", "stack", "left", "tstate", "touched", "tprev"):
             sh.pop(k, None)
         snap.append(sh)
     match_field = snap
@@ -741,7 +741,7 @@ def _loader(x, y, color):
 
 def _toggle(x, y, w, h):
     # Centered on the wall's midpoint, with about 3 in reaching onto the field
-    return _rect(x, y, w, h, body="toggle")
+    return _rect(x, y, w, h, color=(255, 220, 0), body="toggle")
 
 def _override_shapes():
     red, blue, yellow = (255, 80, 80), (80, 80, 255), (255, 220, 0)
@@ -1430,7 +1430,7 @@ def duplicate_selected_shapes():
 
     new_idxs = []
     for i in source_idxs:
-        copy_s = {k: v for k, v in sim.shapes[i].items() if k not in ("body", "pymunk_shape", "stack", "left", "tstate", "touched")}
+        copy_s = {k: v for k, v in sim.shapes[i].items() if k not in ("body", "pymunk_shape", "stack", "left", "tstate", "touched", "tprev")}
         if isinstance(copy_s.get("color"), list):
             copy_s["color"] = tuple(copy_s["color"])
         copy_s["x"] += dx
@@ -1944,23 +1944,70 @@ def robot_touches_zone(zone, rx, ry, reach):
     oy = max(abs(ly) - zone["h"] / 2, 0.0)
     return math.hypot(ox, oy) <= reach
 
+def nearest_toggle(cx, cy):
+    toggles = [t for t in sim.shapes if t.get("body_type") == "toggle"]
+    if not toggles:
+        return None
+    return min(toggles, key=lambda t: math.hypot(t["x"] + t["w"] / 2 - cx, t["y"] + t["h"] / 2 - cy))
+
+def goal_side(goal):
+    # "red" / "blue" / None: the color of the goal. A goal is a colored base
+    # with a plain zone on top, so the color is looked for on the zone first
+    # and then on whatever sits under it at the same center.
+    cx, cy = goal["x"] + goal["w"] / 2, goal["y"] + goal["h"] / 2
+    for s in [goal] + [o for o in sim.shapes if o is not goal and o.get("type") == "rect"
+                       and o.get("body_type") not in ("goal", "toggle", "loader")
+                       and abs(o["x"] + o["w"] / 2 - cx) < 1 and abs(o["y"] + o["h"] / 2 - cy) < 1]:
+        for name, c in ALLIANCE_COLORS.items():
+            if tuple(s["color"]) == c:
+                return name
+    return None
+
+def toggle_side(toggle):
+    # The quadrant's color: "red" or "blue" if the goals that belong to this
+    # toggle (the ones it is nearest to) include a red or blue goal, else None.
+    # The center goal belongs to nobody.
+    votes = {"red": 0, "blue": 0}
+    for g in sim.shapes:
+        if g.get("body_type") != "goal":
+            continue
+        cx, cy = g["x"] + g["w"] / 2, g["y"] + g["h"] / 2
+        if in_midfield(cx, cy) or nearest_toggle(cx, cy) is not toggle:
+            continue
+        side = goal_side(g)
+        if side:
+            votes[side] += 1
+    if votes["red"] == votes["blue"]:
+        return None
+    return "red" if votes["red"] > votes["blue"] else "blue"
+
+def toggle_cycle(toggle):
+    # The three colors a toggle turns through, in order. It starts at yellow,
+    # and the quadrant's own color is always the second turn away: a blue
+    # quadrant goes yellow, red, blue and a red one goes yellow, blue, red.
+    # With no red or blue goal to go by, it uses yellow, red, blue.
+    y, r, b = SCORE_YELLOW, ALLIANCE_COLORS["red"], ALLIANCE_COLORS["blue"]
+    return [y, b, r] if toggle_side(toggle) == "red" else [y, r, b]
+
 def update_toggles():
-    # A toggle turns to the color of the robot that is touching it. If both
-    # robots are on it, nobody wins it and it stays as it was. "touched" is
-    # remembered so scoring can ignore a toggle someone is still holding.
-    mine = sim.settings.get("alliance", "red")
-    my_color = ALLIANCE_COLORS[mine]
-    their_color = ALLIANCE_COLORS["blue" if mine == "red" else "red"]
+    # Each time a robot drives onto a toggle it turns one step around that
+    # toggle's color cycle. Staying on it doesn't turn it again, you have to
+    # leave and come back. If both robots are on it nobody turns it. "touched"
+    # is remembered so scoring can ignore a toggle someone is still holding.
     for t in sim.shapes:
         if t.get("body_type") != "toggle":
             continue
         user_on = robot_touches_zone(t, bot.x, bot.y, bot.track_width / 2)
         blocker_on = blocker.enabled and robot_touches_zone(t, blocker.x, blocker.y, blocker.track_width / 2)
+        was_user, was_blocker = t.get("tprev", (False, False))
+        t["tprev"] = (user_on, blocker_on)
         t["touched"] = user_on or blocker_on
-        if user_on and not blocker_on:
-            t["tstate"] = my_color
-        elif blocker_on and not user_on:
-            t["tstate"] = their_color
+        arrived = (user_on and not was_user) or (blocker_on and not was_blocker)
+        if arrived and not (user_on and blocker_on):
+            cycle = toggle_cycle(t)
+            now = tuple(t.get("tstate", t["color"]))
+            step = cycle.index(now) if now in cycle else 0   # a color off the cycle counts as yellow
+            t["tstate"] = cycle[(step + 1) % len(cycle)]
 
 LOADER_REACH_IN = 36      # how close the robot has to be to a loader's center to be fed by it
 LOADER_PIECE_RADIUS = 3.5   # only used when the field gives no other hint about piece size
@@ -2225,6 +2272,7 @@ def set_mode_edit():
     for sh in sim.shapes:
         sh.pop("tstate", None)
         sh.pop("touched", None)
+        sh.pop("tprev", None)
 
 def toggle_page():
     if sim.current_mode == "studio":
@@ -2561,7 +2609,7 @@ def build_settings_page():
     hint = UILabel(14, y, 560, 16, "", LIGHT_GRAY)
     settings_list.add_child(hint)
     y += 30
-    # Which side the user's robot plays for - decides whose color a toggle turns
+    # Which side the user's robot plays for - decides its color and the side the Blocker plays
     settings_list.add_child(UILabel(14, y + 6, 380, 16, "MATCH", (140, 200, 255)))
     y += 30
     settings_list.add_child(UILabel(14, y + 11, 200, 16, "Your alliance", WHITE))
@@ -3197,11 +3245,8 @@ def goal_yellow_owner(goal):
             return "pending"
         red_n, blue_n = midfield_robots()
         return "red" if red_n > blue_n else "blue" if blue_n > red_n else None
-    toggles = [t for t in sim.shapes if t.get("body_type") == "toggle"]
-    if not toggles:
-        return None
-    nearest = min(toggles, key=lambda t: math.hypot(t["x"] + t["w"] / 2 - cx, t["y"] + t["h"] / 2 - cy))
-    return toggle_owner(nearest)
+    nearest = nearest_toggle(cx, cy)
+    return toggle_owner(nearest) if nearest is not None else None
 
 def goal_scores():
     # (red points, blue points, yellow pieces nobody owns, Midfield yellow still to be decided)
@@ -3353,8 +3398,8 @@ def draw_everything():
                 current_phys = s.get("body_type", "static") #Defualting to static, can be changed
                 
                 if current_phys == "toggle":
-                    # A tinted box with a solid diamond in the owner's color: gray
-                    # for nobody, red or blue once someone owns it
+                    # A tinted box with a solid diamond in the owner's color: yellow
+                    # (or gray) for nobody, red or blue once someone owns it
                     r, g, b = s.get("tstate", s["color"])
                     surf.fill((r, g, b, 45))
                     pygame.draw.rect(surf, (r, g, b), surf.get_rect(), 3)
