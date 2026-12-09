@@ -49,6 +49,7 @@ Sticks are analog, so a small push drives slowly. Settings also has a **Drive cu
 **Drive mode**
 - Drive with arcade, tank, or custom controls on keyboard or a V5 controller, with the controller’s buttons set up like our team robot’s
 - Change every key and controller button in Settings
+- The robot eases up to speed like ours does (0.25 seconds to full speed forward, 0.3 turning), with an Acceleration switch in Settings to turn that off
 - Pick up, carry, and score pieces with an intake and outtake you can configure
 - Turn on the **Blocker**, an opponent robot with Easy, Medium, and Hard settings and three play styles (attack, defend, mix)
 - Start a 2:00 match (15 seconds of auto, then 105 of driver) with a score bar
@@ -63,7 +64,7 @@ Sticks are analog, so a small push drives slowly. Settings also has a **Drive cu
 
 **VEX V5 Override (2026-27) support**
 - Goals that stack pieces and score by color, with a choice of front, back, or both-sided scoring
-- Loaders that a human player feeds (press **G**, or L2 on a controller, next to one), toggles that turn to whoever touched them last, and descoring with the intake
+- Loaders that a human player feeds (press **G**, or L2 on a controller, next to one), toggles that turn one step through yellow, red, and blue each time a robot drives onto them, and descoring with the intake
 - Scoring that includes yellow pieces and robots in the midfield, which is a diamond like the tape on the real field. The diamond is drawn on the field and turns yellow while a robot is counted as inside it
 - An **Override Test** practice map with the goals, loaders, and toggles placed from the official field drawing
 
@@ -108,7 +109,9 @@ Choices I had to make while building this, and why I went the way I did. Each on
 | Changing its mind | Stick with one breadcrumb, and ask for more progress to leave “stuck” than to enter it | Picking the closest breadcrumb again every frame | It flipped back and forth over tiny wobbles and got nowhere |
 | Sharing fields | A compressed text code that gets checked before use | Encrypting it with a key | A field is not a secret, and a key would make sharing harder. The sim only reads a code as data, never runs it, and checks every size and count first |
 | Taking pieces out of goals | One piece every half second | The whole stack at once | Taking a stack in one frame would make descoring free |
+| Turning a toggle | One step around yellow, red, and blue each time a robot drives onto it. The quadrant’s own color is always two steps from yellow, and the quadrant’s color comes from the red or blue goal near the toggle | Turning to the color of whoever touched it | The color order is worked out from the goals, so it follows any field I build. A toggle on yellow gives its goals’ yellow pieces to nobody |
 | A toggle both robots touch | It stays as it was | Giving it to whoever arrived first | Arrival order comes down to a few frames and would feel random |
+| Speeding up | Forward takes 0.25 seconds to reach full speed and turning takes 0.3, copied from our robot code. Slowing down is instant, like the robot. Settings has a switch | Jumping straight to full speed | Tapping W went to top speed at once, which felt twitchier than the real robot. The switch lets me compare the two |
 
 ## Share codes
 
@@ -129,6 +132,7 @@ Press Share on a saved field and you get something like `VEXF1:eNqtkk...`. It is
 - Edit mode has no zoom, which makes small objects like the Override pieces hard to place by hand. With several objects selected, you can move, rotate, duplicate, and nudge them, but not change their color or size.
 - Top speed is not matched to our robot yet. The robot code says 450 RPM on 3.25-inch wheels, but the sim starts at 200 RPM with a 1:1 gear ratio, and setting it right requires our real gear teeth. The shifter is not in the sim either.
 - Controller buttons are numbered for the V5 controller, so another gamepad may number its buttons differently, and a trigger that reports as a stick can’t be chosen as a button. The in-game Controls page still lists keyboard keys only.
+- A toggle turns each time a robot drives onto it, so a robot wiggling right on its edge can turn it more than once.
 - The Blocker stops when the match ends, but it is not started by the match clock. If you turn it on, it drives right away, even before you press start on a match.
 
 ## How it was made
